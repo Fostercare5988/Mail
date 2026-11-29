@@ -115,6 +115,10 @@ openAll:SetPoint("BOTTOM", InboxFrame, "BOTTOM", -10, 90)
 openAll:SetWidth(120)
 openAll:SetHeight(25)
 openAll:SetText("Open All")
+openAll.icon = openAll:CreateTexture(nil, "OVERLAY") -- Mail's icon, at the left of the text
+openAll.icon:SetSize(18, 18)
+openAll.icon:SetPoint("LEFT", openAll, "LEFT", 6, 0)
+openAll.icon:SetTexture("Interface\\AddOns\\Mail\\media\\Mail-Icon") -- a letter
 openAll:SetScript("OnClick", function() if run then Finish() else Start() end end)
 
 -- A right-click on a row takes that mail, after the ones right-clicked before

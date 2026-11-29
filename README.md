@@ -2,7 +2,7 @@
 
 A better mailbox for WoW 1.12.1. Needs [ClassicAPI](https://github.com/brues-code/ClassicAPI).
 
-- **Open All** takes the money and items from every mail and deletes the mail it
+- **Open All** (the button with Mail's letter icon) takes the money and items from every mail and deletes the mail it
   emptied. C.O.D. mail, GM mail and plain letters are left alone. Right-click a
   mail to take just that one.
 - **Send many items at once**: right-click bag items at the mailbox (right-click

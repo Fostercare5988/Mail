@@ -2,7 +2,8 @@
 ## Title: |cffff9e38Mail|r |cffffd6a8[Fostercare5988]|r
 ## Notes: Open all mail in one click, send many items at once, complete recipient names
 ## Author: Fostercare5988
-## Version: 1.0.1
+## Version: 1.0.2
+## IconTexture: Interface\AddOns\Mail\media\Mail-Icon
 ## SavedVariables: MailDB
 ## LoadSavedVariablesFirst: 1
 Names.lua
