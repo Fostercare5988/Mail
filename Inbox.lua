@@ -33,14 +33,12 @@ local function Ask()
     if run and run.work then run.work.asked = nil end
     CheckInbox()
 end
--- C_Timer drops a callback's error; this sends it to the error handler (KP-63).
-local function AskAgain() xpcall(Ask, geterrorhandler()) end
 -- The client may answer inside the request (the inbox already fetched), and
 -- that answer can end the take before Wait is reached.
 local function Wait()
     if not run then return end
     if run.timer then run.timer:Cancel() end
-    run.timer = C_Timer.NewTimer(WAIT, AskAgain)
+    run.timer = C_Timer.NewTimer(WAIT, Ask)
 end
 
 -- A right-click take is done with its mail: on to the next mail right-clicked
@@ -207,14 +205,14 @@ local function ListCame()
 end
 local function AskList()
     CheckInbox()
-    list = C_Timer.NewTimer(WAIT, function() xpcall(AskList, geterrorhandler()) end)
+    list = C_Timer.NewTimer(WAIT, AskList)
 end
 
 local handlers = {}
 function handlers.MAIL_SHOW()
     for event in pairs(handlers) do events:RegisterEvent(event) end
     ListCame()
-    list = C_Timer.NewTimer(WAIT, function() xpcall(AskList, geterrorhandler()) end)
+    list = C_Timer.NewTimer(WAIT, AskList)
 end
 function handlers.MAIL_CLOSED()
     ListCame()

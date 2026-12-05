@@ -15,8 +15,6 @@ local slots = {}
 
 local function Where(guid) return C_Item.GetItemLocation(guid) end -- "### C_Item.GetItemLocation(itemGUID)"
 
--- C_Timer drops a callback's error; this sends it to the error handler (KP-63).
-local function Guarded(fn) return function() xpcall(fn, geterrorhandler()) end end
 
 local function Find(guid)
     for i, queued in ipairs(queue) do if queued == guid then return i end end
@@ -301,7 +299,7 @@ local function Next()
     end
     s.waiting = guid or true
     if s.timer then s.timer:Cancel() end
-    s.timer = C_Timer.NewTimer(ANSWER, Guarded(function() Stop("The server did not answer. Press Send to try again.") end))
+    s.timer = C_Timer.NewTimer(ANSWER, function() Stop("The server did not answer. Press Send to try again.") end)
     SendMail(s.to, subject, s.body)
 end
 
@@ -367,7 +365,7 @@ function handlers.MAIL_SEND_SUCCESS()
     if s.waiting ~= true then Detach(s.waiting) end
     s.waiting, s.sent = nil, s.sent + 1
     M.Mailed(s.to)
-    C_Timer.After(0, Guarded(function() if sending == s then Next() end end))
+    C_Timer.After(0, function() if sending == s then Next() end end)
 end
 -- Only a letter on its way can fail; between letters a failure is not ours.
 function handlers.MAIL_FAILED() if sending and sending.waiting then Stop() end end
