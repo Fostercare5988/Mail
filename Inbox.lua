@@ -2,7 +2,6 @@
 -- and the title show. Functions named here are the client's (FrameXML
 -- MailFrame.lua) unless a doc heading of ClassicAPI's docs/API.md is given.
 local _, M = ...
-if not M.Print then return end -- no ClassicAPI: Names.lua said so
 
 local ROWS = INBOXITEMS_TO_DISPLAY
 local WAIT = 3 -- seconds a step waits for its inbox update before asking again
