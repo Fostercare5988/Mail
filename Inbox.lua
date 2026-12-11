@@ -9,36 +9,36 @@ local _, M = ...
 -- DeleteInboxItem, SendMail and CheckInbox do nothing. An answer fires
 -- MAIL_INBOX_UPDATE with the change (the client still waits), an error as
 -- UI_ERROR_MESSAGE, then MAIL_FAILED: the client is free. So Mail asks for one
--- thing at a time, each at the MAIL_FAILED of the one before. Emptying some mail
--- (auction, a C.O.D. payment, no text) makes the client delete it itself:
--- CLOSE_INBOX_ITEM gives its place, and that delete's answer is one more
--- MAIL_FAILED, before the answer to anything asked after it. As a list comes,
+-- thing at a time, a frame after the MAIL_FAILED of the one before. Emptying some
+-- mail (auction, a C.O.D. payment, no text) makes the client delete it itself,
+-- without waiting: CLOSE_INBOX_ITEM gives its place, and that delete's answer is
+-- one more MAIL_FAILED, which Mail waits for too (One at a time). As a list comes,
 -- expired mail is dropped from it and deleted or sent back unannounced: an answer
 -- that changes nothing of Mail's. CheckInbox fetches the list once a minute;
 -- sooner it fires MAIL_INBOX_UPDATE at once with the list it has.
 
--- The pace (seen in play 2026-12-11). Open All read and took two mails, each read
--- and request sent the moment the answer before it came, and then the server
--- answered nothing more: not Mail, not the client's own buttons, since the client
--- waits for its one answer until a /reload or a logout resets its mail (WoW.exe
--- 1.12.1: the UI loader runs the logout routine, which fires PLAYER_LOGOUT). So
--- every mail message waits PACE after the one before: Mail's reads, requests,
--- lists and letters wait for it, and the client's own buttons and deletes count.
+-- One at a time (seen in play 2026-12-11). Open All read and took two mails,
+-- asking of each next mail from inside the answer before it, while the client's
+-- own delete of that mail was still on its way, and then the server answered
+-- nothing more: not Mail, not the client's own buttons, since the client waits for
+-- its one answer until a /reload or a logout resets its mail (WoW.exe 1.12.1: the
+-- UI loader runs the logout routine, which fires PLAYER_LOGOUT). The mailbox addon
+-- before Mail asked a frame after each inbox update, never inside an answer, and
+-- was fast here. So Mail asks only while nothing else is on its way, the client's
+-- own deletes and buttons included, on the frame after each answer.
 
 -- Unread mail (WoW.exe 1.12.1, read 2026-12-11). The minimap's "You have unread
 -- mail" is the server's answer to "is any mail unread?", which the client asks at
 -- login and, as the mailbox closes, only if a mail was read there. Reading is
 -- GetInboxText: it marks the mail read (and, unless C.O.D., shows 3 days left) and
 -- fires MAIL_INBOX_UPDATE at once, and once more when a text it had to fetch comes.
--- So Mail reads each mail, as a step of its own, before the request that empties,
--- returns or deletes it, as opening it would, and a mail it leaves stays unread.
--- Never after: the client sends the delete of a mail it emptied before
--- CLOSE_INBOX_ITEM.
+-- So Mail reads each mail just before the request that empties, returns or deletes
+-- it, as opening it would, and a mail it leaves stays unread. Never after: the
+-- client sends the delete of a mail it emptied before CLOSE_INBOX_ITEM.
 
 local ROWS = INBOXITEMS_TO_DISPLAY
 local WAIT = 3 -- seconds a request or a list waits for its answer
 local TRIES = 2 -- more waits before Mail stops waiting
-local PACE = 0.5 -- seconds from one mail message to the next (the header: The pace). UNVERIFIED: the server's limit
 local LISTED = 50 -- the most mails a list holds (1.12's). UNVERIFIED: test in game with more than 50 mails
 local AUCTION = {} -- the start of each auction mail subject
 for _, subject in ipairs({ AUCTION_SOLD_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT, AUCTION_EXPIRED_MAIL_SUBJECT,
@@ -101,7 +101,7 @@ end
 
 local gone = {} -- requests not Mail's still to be answered, in turn: the place of the mail each removes, or 0
 local asked -- the run's request out: "money", "item", "return" or "delete"
-local ahead, listed = 0, 0 -- the requests of gone answered before it; the mail count at the last answer
+local listed = 0 -- the mail count at the last answer
 local err, errAt -- the error shown while it was out, and when: an answer's error comes with its MAIL_FAILED
 local busy -- the client waits for an answer: a request now would do nothing
 local listing -- the list is on its way
@@ -112,15 +112,6 @@ local Finish, Go, Pass, Fetch, Late
 
 -- The inbox works, or the client waits: Send waits too (Send.lua).
 function M.Running() return run ~= nil or busy or #gone > 0 end
-
--- A mail message went: the next waits PACE. M.Pace gives the seconds still to
--- wait, 0 once it may go (under a hundredth left is in time: timers end on a frame).
-local lastSent = 0
-function M.Paced() lastSent = GetTime() end
-function M.Pace()
-    local left = lastSent + PACE - GetTime()
-    return left > 0.01 and left or 0
-end
 
 -- A wait, made once: C_Timer.After takes a container, so a wait makes no garbage
 -- ("### C_FunctionContainers.CreateCallback(func)"). Set again, it moves, and the
@@ -154,12 +145,11 @@ ListWait = Timer(function()
     listTries = listTries + 1
     local before = updates
     CheckInbox()
-    if updates == before then fetched = GetTime(); M.Paced() end
+    if updates == before then fetched = GetTime() end
     if listing then ListWait(WAIT) end
 end)
 local function Listed()
     fetched, busy, listing, listTries = GetTime(), true, true, 0
-    M.Paced()
     ListWait(WAIT)
 end
 
@@ -178,9 +168,9 @@ function Fetch()
     if OpenMailFrame:IsShown() or ticks > 0 then return end
     -- While letters go, their answers would be taken for the list.
     local wait = M.Sending() and WAIT or fetched and fetched + 60.5 - GetTime() or 0
-    if wait > 0.1 or M.Pace() > 0 then
+    if wait > 0.1 then
         -- A wait set before goes on, unless this is it ending (Timer runs it up to a tenth early).
-        if FetchEnds() <= GetTime() + 0.1 then FetchIn(math.max(wait, M.Pace())) end
+        if FetchEnds() <= GetTime() + 0.1 then FetchIn(wait) end
         return
     end
     local before = updates
@@ -195,10 +185,10 @@ end
 -- Mail's, in its turn (gone): the next run is not mistaken for it.
 function Finish(why)
     if not run then return end
-    if asked then
-        for k = #gone, ahead + 1, -1 do gone[k + 1] = gone[k] end
+    if asked then -- asked while nothing else was on its way: answered first
+        for k = #gone, 1, -1 do gone[k + 1] = gone[k] end
         local mail = run.mail
-        gone[ahead + 1] = (asked == "return" or asked == "delete") and mail and mail.index or 0
+        gone[1] = (asked == "return" or asked == "delete") and mail and mail.index or 0
         asked = nil
     end
     if run.money > 0 then M.Print("Collected " .. GetCoinTextureString(run.money) .. ".") end
@@ -257,31 +247,26 @@ end
 
 -- Taking, returning and deleting --------------------------------------------------
 
--- A mail is read before the request that takes its last thing, returns it or
--- deletes it (the header: Unread mail). The read is a message of its own: true
--- when it read, and the request waits for the pace. Once per mail.
-local function Read(mail)
-    local _, _, _, _, _, _, _, _, read = GetInboxHeaderInfo(mail.index)
-    if read or mail.read then return end
-    mail.read = true
-    GetInboxText(mail.index)
-    return true
+-- A mail is read just before the request that takes its last thing, returns it
+-- or deletes it (the header: Unread mail).
+local function Read(i)
+    local _, _, _, _, _, _, _, _, read = GetInboxHeaderInfo(i)
+    if not read then GetInboxText(i) end
 end
 
--- A run asks of each mail of its list in turn (ask: the request it sent, "read",
--- or nothing when the mail is done; refuse: the mail found can't have it).
+-- A run asks of each mail of its list in turn (ask: the request it sent, or
+-- nothing when the mail is done; refuse: the mail found can't have it).
 -- Emptying: the money, then the item, then the mail, unless the client deletes it itself.
-local function Emptying(mail)
+local function Emptying(i)
     if run.auto then return end
-    local i = mail.index
     local _, _, _, _, money, _, _, item = GetInboxHeaderInfo(i)
     if money > 0 then
-        if not item and Read(mail) then return "read" end -- the money is its last thing
+        if not item then Read(i) end -- the money is its last thing
         run.cash = money
         TakeInboxMoney(i)
         return "money"
     end
-    if Read(mail) then return "read" end
+    Read(i)
     if item then
         TakeInboxItem(i)
         return "item"
@@ -289,16 +274,8 @@ local function Emptying(mail)
     DeleteInboxItem(i)
     return "delete"
 end
-local function Returning(mail)
-    if Read(mail) then return "read" end
-    ReturnInboxItem(mail.index)
-    return "return"
-end
-local function Deleting(mail)
-    if Read(mail) then return "read" end
-    DeleteInboxItem(mail.index)
-    return "delete"
-end
+local function Returning(i) Read(i); ReturnInboxItem(i); return "return" end
+local function Deleting(i) Read(i); DeleteInboxItem(i); return "delete" end
 -- C.O.D. mail is paid for before it is taken.
 local function Unfree(i)
     local _, _, _, _, _, cod = GetInboxHeaderInfo(i)
@@ -309,13 +286,21 @@ local function Kept(i) return not InboxItemCanDelete(i) end
 
 -- A request waits WAIT s for its answer.
 local Wait = Timer(function() Late() end)
--- A read or a request waits for the pace (M.Pace).
-local PaceIn = Timer(function()
-    if run and run.wait == "pace" then
-        run.wait = nil
-        Go()
+-- The run goes on a frame after an answer (the header: One at a time); after a
+-- list, Open All first passes over it (pass).
+local Soon = Timer(function()
+    if not (run and run.wait == "soon") then return end
+    run.wait = nil
+    if run.pass then
+        run.pass = nil
+        return Pass()
     end
+    Go()
 end)
+local function Later()
+    run.wait = "soon"
+    Soon(0)
+end
 
 -- Whether the request out was answered: its change is in the list.
 local function Answered(kind)
@@ -337,7 +322,7 @@ local function Answer(kind, done)
         if run.mail.index then Went(run.mail.index) end
         run.done, run.mail = run.done + 1, nil
     end
-    Go()
+    Later()
 end
 
 -- The end of the list. Open All fetches the list again when it took some mail
@@ -354,9 +339,9 @@ local function Done()
     Finish()
 end
 
--- On with the run: the next read or request for this mail, or the next mail.
--- While the client waits for another answer, the run waits for it, and each
--- read and request waits for the pace.
+-- On with the run: the next request for this mail, or the next mail. While
+-- anything is on its way (the client's own buttons and deletes too), the run waits
+-- for its answer.
 function Go()
     while true do
         local mail = run.mail
@@ -381,27 +366,18 @@ function Go()
             end
         end
         if mail then
-            if busy then
+            if busy or #gone > 0 then
                 run.wait = "free"
                 return Wait(WAIT)
             end
-            local left = M.Pace()
-            if left > 0 then
-                run.wait = "pace"
-                return PaceIn(left)
-            end
             busy = true -- before the call, so the hooks below take it for Mail's
-            local kind = run.ask(mail)
-            if kind then M.Paced() end
-            if kind == "read" then -- the mail was read: its request comes after the pace
-                busy = false
-            elseif kind then
-                asked, ahead, listed, err = kind, #gone, GetInboxNumItems(), nil
+            local kind = run.ask(mail.index)
+            if kind then
+                asked, listed, err = kind, GetInboxNumItems(), nil
                 return Wait(WAIT)
-            else
-                busy = false
-                run.done, run.mail = run.done + 1, nil -- emptied, and the client deletes it
             end
+            busy = false
+            run.done, run.mail = run.done + 1, nil -- emptied, and the client deletes it
         end
     end
 end
@@ -475,7 +451,6 @@ local function Foreign(i, removes)
     if busy or M.LetterOut() then return end
     busy = true
     gone[#gone + 1] = removes and i or 0
-    M.Paced()
 end
 hooksecurefunc("TakeInboxMoney", function() Foreign() end)
 hooksecurefunc("TakeInboxItem", function() Foreign() end)
@@ -795,8 +770,8 @@ function handlers.MAIL_INBOX_UPDATE()
     if not listing then return end
     listing, busy, listed = nil, false, GetInboxNumItems()
     if run and run.wait == "list" then
-        run.wait = nil
-        if run.open then Pass() else Go() end
+        run.pass = run.open
+        Later()
     elseif not M.Running() then
         SendMailFrame_CanSend()
     end
@@ -806,7 +781,7 @@ function handlers.MAIL_FAILED()
     busy = false
     if err and GetTime() - errAt > 0.1 then err = nil end -- shown before: not this answer's
     local kind = asked
-    local ours = kind and ahead == 0
+    local ours = kind ~= nil -- asked while nothing else was on its way: this answer is it
     local done = ours and Answered(kind)
     local n = GetInboxNumItems()
     local removed = n < listed
@@ -819,19 +794,14 @@ function handlers.MAIL_FAILED()
         local p = gone[1]
         for k = 1, #gone do gone[k] = gone[k + 1] end
         if removed and p > 0 then Went(p) end
-        if asked then ahead, err = ahead - 1, nil end
-        if run and run.wait == "free" then
-            run.wait = nil
-            Go()
-        end
+        if run and run.wait == "free" then Later() end
     end
     if not M.Running() then SendMailFrame_CanSend() end
-    Fetch()
+    if fresh then FetchIn(0) end -- a frame later too
 end
 -- The client deletes the mail at arg1 itself: it was emptied.
 function handlers.CLOSE_INBOX_ITEM()
     gone[#gone + 1] = arg1
-    M.Paced()
     if run and run.mail and run.mail.index == arg1 then run.auto = true end
 end
 function handlers.UI_ERROR_MESSAGE() if asked then err, errAt = arg1, GetTime() end end

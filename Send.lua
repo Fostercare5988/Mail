@@ -296,7 +296,7 @@ local noAnswer = C_FunctionContainers.CreateCallback(function()
     end
 end)
 
--- A letter waits for the pace (Inbox.lua's header: The pace), then goes.
+-- A letter goes a frame after the answer before it (Inbox.lua's header: One at a time).
 local Next
 local letterLater = C_FunctionContainers.CreateCallback(function()
     if sending and not sending.waiting then Next() end
@@ -318,8 +318,6 @@ function Next()
         Listen()
         return Draw()
     end
-    local left = M.Pace()
-    if left > 0 then return C_Timer.After(left, letterLater) end
     if M.Running() then return end -- the client's own request is out: on at its answer
     EmptyClientSlot()
     if at then
@@ -344,7 +342,6 @@ function Next()
     s.waiting, answerBy = guid or true, GetTime() + ANSWER
     C_Timer.After(ANSWER, noAnswer)
     SendMail(s.to, subject, s.body)
-    M.Paced()
 end
 
 local function Start()
@@ -417,12 +414,12 @@ end
 -- Every answer ends with MAIL_FAILED, the client free again (WoW.exe 1.12.1, read
 -- 2026-12-10): while a letter waits, it failed. Else the answer was the last
 -- letter's success, or one to the client's own buttons pressed between letters
--- (Inbox.lua counts those): the next letter goes once the pace allows, from a
--- timer, so the inbox has handled this answer first (0 s: the next frame).
+-- (Inbox.lua counts those): the next letter goes a frame later, so the inbox has
+-- handled this answer first.
 function handlers.MAIL_FAILED()
     if not sending then return end
     if sending.waiting then return Stop() end
-    C_Timer.After(M.Pace(), letterLater)
+    C_Timer.After(0, letterLater)
 end
 function handlers.UI_ERROR_MESSAGE() if sending and MAIL_ERRORS[arg1] then Stop() end end
 -- A server update for a waiting item clears its lock; an item gone drops off (Draw).
