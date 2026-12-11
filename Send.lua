@@ -296,14 +296,8 @@ local noAnswer = C_FunctionContainers.CreateCallback(function()
     end
 end)
 
--- A letter goes a frame after the answer before it (Inbox.lua's header: One at a time).
-local Next
-local letterLater = C_FunctionContainers.CreateCallback(function()
-    if sending and not sending.waiting then Next() end
-end)
-
 -- One letter: the first waiting item, the subject, the money on the first.
-function Next()
+local function Next()
     local guid = queue[1]
     -- The one table a letter makes: PickupContainerItem takes a bag and a slot.
     local at = guid and C_Item.GetItemLocation(guid) -- "### C_Item.GetItemLocation(itemGUID)"
@@ -412,14 +406,14 @@ function handlers.MAIL_SEND_SUCCESS()
     M.Mailed(s.to)
 end
 -- Every answer ends with MAIL_FAILED, the client free again (WoW.exe 1.12.1, read
--- 2026-12-10): while a letter waits, it failed. Else the answer was the last
--- letter's success, or one to the client's own buttons pressed between letters
--- (Inbox.lua counts those): the next letter goes a frame later, so the inbox has
--- handled this answer first.
-function handlers.MAIL_FAILED()
+-- 2026-12-10), and Inbox.lua's handler hands it on here once it has counted it:
+-- while a letter waits, it failed. Else the answer was the last letter's success,
+-- or one to the client's own buttons pressed between letters, and the next letter
+-- goes at once (Inbox.lua's header: One at a time).
+function M.Answered()
     if not sending then return end
     if sending.waiting then return Stop() end
-    C_Timer.After(0, letterLater)
+    Next()
 end
 function handlers.UI_ERROR_MESSAGE() if sending and MAIL_ERRORS[arg1] then Stop() end end
 -- A server update for a waiting item clears its lock; an item gone drops off (Draw).

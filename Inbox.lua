@@ -9,7 +9,7 @@ local _, M = ...
 -- DeleteInboxItem, SendMail and CheckInbox do nothing. An answer fires
 -- MAIL_INBOX_UPDATE with the change (the client still waits), an error as
 -- UI_ERROR_MESSAGE, then MAIL_FAILED: the client is free. So Mail asks for one
--- thing at a time, a frame after the MAIL_FAILED of the one before. Emptying some
+-- thing at a time, as the MAIL_FAILED of the one before comes. Emptying some
 -- mail (auction, a C.O.D. payment, no text) makes the client delete it itself,
 -- without waiting: CLOSE_INBOX_ITEM gives its place, and that delete's answer is
 -- one more MAIL_FAILED, which Mail waits for too (One at a time). As a list comes,
@@ -18,14 +18,17 @@ local _, M = ...
 -- sooner it fires MAIL_INBOX_UPDATE at once with the list it has.
 
 -- One at a time (seen in play 2026-12-11). Open All read and took two mails,
--- asking of each next mail from inside the answer before it, while the client's
--- own delete of that mail was still on its way, and then the server answered
--- nothing more: not Mail, not the client's own buttons, since the client waits for
--- its one answer until a /reload or a logout resets its mail (WoW.exe 1.12.1: the
--- UI loader runs the logout routine, which fires PLAYER_LOGOUT). The mailbox addon
--- before Mail asked a frame after each inbox update, never inside an answer, and
--- was fast here. So Mail asks only while nothing else is on its way, the client's
--- own deletes and buttons included, on the frame after each answer.
+-- asking of each next mail in the moment the client sent its own delete of the one
+-- before, and then the server answered nothing more: not Mail, not the client's
+-- own buttons, since the client waits for its one answer until a /reload or a
+-- logout resets its mail (WoW.exe 1.12.1: the UI loader runs the logout routine,
+-- which fires PLAYER_LOGOUT). The mailbox addon before Mail asked of the next mail
+-- only once the last had left the list, which an emptied mail does as the client's
+-- delete is answered (WoW.exe), and was fast here. So Mail asks only while nothing
+-- else is on its way, the client's own deletes and buttons included, as each
+-- answer comes: nothing runs after MAIL_FAILED (WoW.exe), so a request then goes
+-- out as one a frame later would, only sooner. After a list it waits a frame, so
+-- as not to ask in the moment the client sends deletes of expired mail with it.
 
 -- Unread mail (WoW.exe 1.12.1, read 2026-12-11). The minimap's "You have unread
 -- mail" is the server's answer to "is any mail unread?", which the client asks at
@@ -286,8 +289,8 @@ local function Kept(i) return not InboxItemCanDelete(i) end
 
 -- A request waits WAIT s for its answer.
 local Wait = Timer(function() Late() end)
--- The run goes on a frame after an answer (the header: One at a time); after a
--- list, Open All first passes over it (pass).
+-- After a list the run goes on a frame later (the header: One at a time), Open
+-- All first passing over the list (pass).
 local Soon = Timer(function()
     if not (run and run.wait == "soon") then return end
     run.wait = nil
@@ -297,10 +300,6 @@ local Soon = Timer(function()
     end
     Go()
 end)
-local function Later()
-    run.wait = "soon"
-    Soon(0)
-end
 
 -- Whether the request out was answered: its change is in the list.
 local function Answered(kind)
@@ -322,7 +321,7 @@ local function Answer(kind, done)
         if run.mail.index then Went(run.mail.index) end
         run.done, run.mail = run.done + 1, nil
     end
-    Later()
+    Go()
 end
 
 -- The end of the list. Open All fetches the list again when it took some mail
@@ -770,8 +769,8 @@ function handlers.MAIL_INBOX_UPDATE()
     if not listing then return end
     listing, busy, listed = nil, false, GetInboxNumItems()
     if run and run.wait == "list" then
-        run.pass = run.open
-        Later()
+        run.wait, run.pass = "soon", run.open
+        Soon(0)
     elseif not M.Running() then
         SendMailFrame_CanSend()
     end
@@ -794,10 +793,14 @@ function handlers.MAIL_FAILED()
         local p = gone[1]
         for k = 1, #gone do gone[k] = gone[k + 1] end
         if removed and p > 0 then Went(p) end
-        if run and run.wait == "free" then Later() end
+        if run and run.wait == "free" then
+            run.wait = nil
+            Go()
+        end
     end
     if not M.Running() then SendMailFrame_CanSend() end
-    if fresh then FetchIn(0) end -- a frame later too
+    M.Answered() -- the letters (Send.lua), once this answer is counted
+    Fetch()
 end
 -- The client deletes the mail at arg1 itself: it was emptied.
 function handlers.CLOSE_INBOX_ITEM()
