@@ -8,7 +8,6 @@ local SLOTS, PER_ROW = 21, 7
 local ANSWER = 10 -- seconds a letter waits for the server's answer before the send stops
 local queue = {} -- item GUIDs, in the order they were attached
 local sending -- the letter going out: to, subject, body, money, cod, total, sent, waiting
-local picked -- the GUID PickupContainerItem last took from a bag
 -- The client takes one request at a time (Inbox.lua): the inbox waits while
 -- letters go, and Send while the inbox works.
 function M.Sending() return sending ~= nil end
@@ -46,12 +45,13 @@ local function Unlock(guid)
     if Have(guid) then C_Item.UnlockItem(guid) end
 end
 
--- The client's one mail slot is hidden; an item left in it (by the client's
--- own right-click, or a letter that failed) goes back to its bag.
+-- The client's one mail slot is hidden: Mail uses it only to send a letter,
+-- and an item left in it (a letter that failed) goes back to its bag.
+local ClientSlot = ClickSendMailItemButton
 local function EmptyClientSlot()
     if not GetSendMailItem() then return end
     ClearCursor()
-    ClickSendMailItemButton()
+    ClientSlot()
     ClearCursor()
 end
 
@@ -136,29 +136,25 @@ local function Attach(guid)
     Draw()
 end
 
--- GAP: GetCursorInfo should give the bag item's GUID. Until then the last bag
--- pick-up is kept, and the cursor's item ID confirms it is still that item.
 local spot = {} -- one bag location, filled for each look
 local function GUIDAt(bag, slot)
     spot.bagID, spot.slotIndex = bag, slot
     return C_Item.GetItemGUID(spot)
 end
-hooksecurefunc("PickupContainerItem", function(bag, slot)
-    if MailFrame:IsVisible() then picked = GUIDAt(bag, slot) end
-end)
--- The last pick-up, while it is the item with this ID.
-local function Picked(id)
-    if picked and Have(picked) and C_Item.GetItemID(picked) == id then return picked end
-end
-local function CursorItem()
-    local kind, id = GetCursorInfo()
-    if kind == "item" then return Picked(id) end
-end
 
+-- The item on the cursor, when it came from a bag ("### C_Cursor.GetCursorItem()").
 local function AttachCursor()
-    local guid = CursorItem()
+    local at = C_Cursor.GetCursorItem()
+    local guid = at and at:IsBagAndSlot() and C_Item.GetItemGUID(at)
     ClearCursor()
     Attach(guid)
+end
+
+-- Anything else that drops an item in the client's slot at the mailbox (its own
+-- bag click, FrameXML ContainerFrame.lua:616; another addon) hands it to Mail.
+function ClickSendMailItemButton()
+    if CursorHasItem() and MailFrame:IsVisible() then return AttachCursor() end
+    ClientSlot()
 end
 
 -- A right-click on a bag item at the mailbox attaches it, or takes it off.
@@ -318,7 +314,7 @@ local function Next()
         C_Item.UnlockItem(guid)
         ClearCursor()
         PickupContainerItem(at.bagID, at.slotIndex)
-        ClickSendMailItemButton()
+        ClientSlot()
         if not GetSendMailItem() then return Stop("This item could not be attached.") end
     end
     local subject = s.subject
@@ -425,16 +421,10 @@ end
 function handlers.PLAYER_LOGOUT()
     for _, guid in ipairs(queue) do Unlock(guid) end
 end
--- Anything that puts an item in the client's one slot while no letter goes
--- out (its own right-click on the Send tab, a drop on the letter) hands it to
--- Mail instead: "### GetSendMailItemLink([attachmentIndex])" names the item,
--- and the last bag pick-up (a GAP, see CursorItem) says which copy it is.
+-- An item that reaches the client's slot without the cursor (UseContainerItem)
+-- goes back to its bag: no API says which copy it is.
 function handlers.MAIL_SEND_INFO_UPDATE()
-    if sending or not GetSendMailItem() then return end
-    local _, id = GetSendMailItemLink()
-    local guid = Picked(id)
-    EmptyClientSlot()
-    if guid then Attach(guid) end
+    if not sending then EmptyClientSlot() end
 end
 events:SetScript("OnEvent", function() handlers[event]() end)
 events:RegisterEvent("MAIL_SHOW")
