@@ -165,7 +165,7 @@ function ContainerFrameItemButton_OnClick(button, ignoreModifiers)
     if button ~= "RightButton" or not MailFrame:IsVisible() or IsModifierKeyDown() then -- "### IsModifierKeyDown()"
         return BagClick(button, ignoreModifiers)
     end
-    local guid = GUIDAt(this:GetParent():GetID(), this:GetID())
+    local guid = GUIDAt(this:GetParent():GetID(), this:GetID()) -- vanillaforge-ignore: this-global (the stock click reads it)
     if Find(guid) then return Detach(guid) end
     if not SendMailFrame:IsVisible() then MailFrameTab_OnClick(2) end
     Attach(guid)
@@ -179,9 +179,9 @@ end)
 
 -- Right-click takes the item off. Left-click or a drop attaches what is on
 -- the cursor, or takes the item off onto the cursor.
-local function SlotClick()
-    local guid = queue[this:GetID()]
-    if arg1 == "RightButton" then
+local function SlotClick(self, click)
+    local guid = queue[self:GetID()]
+    if click == "RightButton" then
         if guid then Detach(guid) end
     elseif CursorHasItem() then
         AttachCursor()
@@ -216,8 +216,8 @@ for i = 1, SLOTS do
     slot:SetScript("OnClick", SlotClick)
     slot:SetScript("OnDragStart", SlotClick)
     slot:SetScript("OnReceiveDrag", SlotClick)
-    slot:SetScript("OnEnter", function()
-        GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+    slot:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         local at = queue[i] and C_Item.GetItemLocation(queue[i])
         if at and at.bagID then GameTooltip:SetBagItem(at.bagID, at.slotIndex) else GameTooltip:SetText(ATTACHMENT_TEXT, 1, 1, 1) end
     end)
@@ -346,7 +346,7 @@ end
 StaticPopupDialogs.MAIL_SEND_MONEY = {
     text = SEND_MONEY_CONFIRMATION, button1 = ACCEPT, button2 = CANCEL,
     hasMoneyFrame = 1, timeout = 0, hideOnEscape = 1,
-    OnShow = function() MoneyFrame_Update(this:GetName() .. "MoneyFrame", MoneyInputFrame_GetCopper(SendMailMoney)) end,
+    OnShow = function() MoneyFrame_Update(this:GetName() .. "MoneyFrame", MoneyInputFrame_GetCopper(SendMailMoney)) end, -- vanillaforge-ignore: this-global (StaticPopup passes only data)
     OnAccept = Start,
 }
 SendMailMailButton:SetScript("OnClick", function()
@@ -411,7 +411,7 @@ function M.Answered()
     if sending.waiting then return Stop() end
     Next()
 end
-function handlers.UI_ERROR_MESSAGE() if sending and MAIL_ERRORS[arg1] then Stop() end end
+function handlers.UI_ERROR_MESSAGE(message) if sending and MAIL_ERRORS[message] then Stop() end end
 -- A server update for a waiting item clears its lock; an item gone drops off (Draw).
 function handlers.BAG_UPDATE_DELAYED()
     Lock()
@@ -426,5 +426,5 @@ end
 function handlers.MAIL_SEND_INFO_UPDATE()
     if not sending then EmptyClientSlot() end
 end
-events:SetScript("OnEvent", function() handlers[event]() end)
+events:SetScript("OnEvent", function(_, event, arg1) handlers[event](arg1) end)
 events:RegisterEvent("MAIL_SHOW")

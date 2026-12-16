@@ -540,10 +540,10 @@ Place(deleteButton, 46, "Delete", Delete, "Delete %s and all they carry.")
 -- A right-click on a row takes that mail, or deletes it when it carries nothing,
 -- after the ones taken before it; a left-click opens it, as the row's own script
 -- did (FrameXML MailFrame.xml, MailItemTemplate).
-local function RowClick()
-    if arg1 ~= "RightButton" then return InboxFrame_OnClick(this.index) end
-    this:SetChecked(nil)
-    local i = this.index
+local function RowClick(self, click)
+    if click ~= "RightButton" then return InboxFrame_OnClick(self.index) end
+    self:SetChecked(nil)
+    local i = self.index
     local _, _, _, _, _, cod = GetInboxHeaderInfo(i)
     if cod ~= 0 or Going(i) then return end
     if not run then return Begin({ list = { Note(i) }, ask = Emptying, refuse = Unfree }) end
@@ -559,8 +559,8 @@ local function RowClick()
 end
 
 hooksecurefunc("InboxFrameItem_OnEnter", function()
-    if this.cod then return end
-    GameTooltip:AddLine((this.hasItem or this.money) and "Right-click to take" or "Right-click to delete", 0, 1, 0)
+    if this.cod then return end -- vanillaforge-ignore: this-global (the hooked stock function's own)
+    GameTooltip:AddLine((this.hasItem or this.money) and "Right-click to take" or "Right-click to delete", 0, 1, 0) -- vanillaforge-ignore: this-global (the hooked stock function's own)
     GameTooltip:Show()
 end)
 
@@ -604,8 +604,8 @@ local function Mark(index, on)
 end
 
 -- A Shift-click ticks (or unticks) every mail from the last one clicked, on any page.
-local function Tick()
-    local index, on = this.index, this:GetChecked() and true
+local function Tick(self)
+    local index, on = self.index, self:GetChecked() and true
     if IsShiftKeyDown() and last then
         for i = math.min(last, index), math.max(last, index) do Mark(i, on) end
         InboxFrame_Update()
@@ -619,13 +619,13 @@ local function Tick()
 end
 
 -- The tip says which of Return and Delete this mail can't have, and why.
-local function TickTip()
-    GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+local function TickTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText("Tick to take, return or delete this mail.")
     GameTooltip:AddLine("Shift-click ticks every mail from the last one.", 1, 1, 1)
-    local _, _, _, _, money, cod, _, item, _, returned = GetInboxHeaderInfo(this.index)
+    local _, _, _, _, money, cod, _, item, _, returned = GetInboxHeaderInfo(self.index)
     local why
-    if not InboxItemCanDelete(this.index) then
+    if not InboxItemCanDelete(self.index) then
         why = cod > 0 and "C.O.D. mail can only go back." or "A player's mail can't be deleted while it carries money or items."
     elseif returned then
         why = "Returned mail can't go back again."
@@ -696,8 +696,8 @@ allText:SetText("Select all")
 all:SetSize(22, 22)
 all:SetPoint("RIGHT", allText, "LEFT", -2, 0)
 all:SetHitRectInsets(0, -50, 0, 0) -- its words click too
-all:SetScript("OnClick", function()
-    local on = this:GetChecked() and true
+all:SetScript("OnClick", function(self)
+    local on = self:GetChecked() and true
     for i = 1, GetInboxNumItems() do Mark(i, on) end
     last = nil
     PlaySound(on and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
@@ -802,11 +802,11 @@ function handlers.MAIL_FAILED()
     M.Answered() -- the letters (Send.lua), once this answer is counted
     Fetch()
 end
--- The client deletes the mail at arg1 itself: it was emptied.
-function handlers.CLOSE_INBOX_ITEM()
-    gone[#gone + 1] = arg1
-    if run and run.mail and run.mail.index == arg1 then run.auto = true end
+-- The client deletes the mail at index itself: it was emptied.
+function handlers.CLOSE_INBOX_ITEM(index)
+    gone[#gone + 1] = index
+    if run and run.mail and run.mail.index == index then run.auto = true end
 end
-function handlers.UI_ERROR_MESSAGE() if asked then err, errAt = arg1, GetTime() end end
-events:SetScript("OnEvent", function() handlers[event]() end)
+function handlers.UI_ERROR_MESSAGE(message) if asked then err, errAt = message, GetTime() end end
+events:SetScript("OnEvent", function(_, event, arg1) handlers[event](arg1) end)
 events:RegisterEvent("MAIL_SHOW")
