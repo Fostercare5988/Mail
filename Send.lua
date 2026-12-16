@@ -98,7 +98,7 @@ end
 -- then). Not ITEM_LOCK_CHANGED: LockItem and UnlockItem fire it inside the
 -- call, so relocking there undid Mail's own unlocks (seen in play 2026-11-17:
 -- items could not be taken off or sent).
-local WAITING = { "BAG_UPDATE_DELAYED", "PLAYER_LOGOUT" }
+local WAITING = { "BAG_UPDATE_DELAYED", "PLAYER_LOGOUT" } -- vanillaforge-ignore: character-read-at-logout (it lets go of locks, saves nothing)
 local function Listen()
     for _, event in ipairs(WAITING) do
         if #queue > 0 then events:RegisterEvent(event) else events:UnregisterEvent(event) end
