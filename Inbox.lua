@@ -20,9 +20,8 @@ local _, M = ...
 -- One at a time (seen in play 2026-12-11). Open All read and took two mails,
 -- asking of each next mail in the moment the client sent its own delete of the one
 -- before, and then the server answered nothing more: not Mail, not the client's
--- own buttons, since the client waits for its one answer until a /reload or a
--- logout resets its mail (WoW.exe 1.12.1: the UI loader runs the logout routine,
--- which fires PLAYER_LOGOUT). The mailbox addon before Mail asked of the next mail
+-- own buttons, since the client waits for its one answer until the mailbox closes
+-- ("## `C_Mail.IsCommandPending()`"). The mailbox addon before Mail asked of the next mail
 -- only once the last had left the list, which an emptied mail does as the client's
 -- delete is answered (WoW.exe), and was fast here. So Mail asks only while nothing
 -- else is on its way, the client's own deletes and buttons included, as each
@@ -139,7 +138,7 @@ ListWait = Timer(function()
     if not listing then return end
     if listTries == TRIES then
         listing, busy = nil, false
-        local why = "The mailbox did not answer. A /reload may help."
+        local why = "The mailbox did not answer. Close it and open it again."
         if run and run.wait == "list" then return Finish(why) end
         M.Print(why)
         if not M.Running() then SendMailFrame_CanSend() end
@@ -397,7 +396,7 @@ function Late()
     run.tries = run.tries + 1
     if run.tries > TRIES then
         asked, busy = nil, false
-        return Finish("The server did not answer. A /reload may help.")
+        return Finish("The server did not answer. Close the mailbox and open it again.")
     end
     if busy then -- nothing answered since: ask again (if it is still out, the client drops this one)
         asked, busy = nil, false

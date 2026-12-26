@@ -288,7 +288,10 @@ end
 local answerBy = 0
 local noAnswer = C_FunctionContainers.CreateCallback(function()
     if sending and sending.waiting and GetTime() >= answerBy - 0.1 then
-        Stop("The server did not answer. Press Send to try again.")
+        -- Still pending, a new request would do nothing until the mailbox closes
+        -- ("## `C_Mail.IsCommandPending()`").
+        Stop("The server did not answer. " .. (C_Mail.IsCommandPending()
+            and "Close the mailbox and open it again." or "Press Send to try again."))
     end
 end)
 
