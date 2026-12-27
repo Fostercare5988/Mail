@@ -295,6 +295,19 @@ local noAnswer = C_FunctionContainers.CreateCallback(function()
     end
 end)
 
+-- The server drops a letter with a longer subject and never answers (ClassicAPI
+-- docs/api/Mail.md). Bytes: the text is cut at a whole letter, the tail is kept.
+local SUBJECT_BYTES = 64
+local function Subject(text, tail)
+    local room = SUBJECT_BYTES - #tail
+    if #text > room then
+        local after = string.byte(text, room + 1)
+        text = string.sub(text, 1, room)
+        if after >= 128 and after < 192 then text = string.gsub(text, "[\192-\255][\128-\191]*$", "") end
+    end
+    return text .. tail
+end
+
 -- One letter: the first waiting item, the subject, the money on the first.
 local function Next()
     local guid = queue[1]
@@ -320,12 +333,12 @@ local function Next()
         ClientSlot()
         if not GetSendMailItem() then return Stop("This item could not be attached.") end
     end
-    local subject = s.subject
-    if subject == "" then
+    local subject
+    if s.subject == "" then
         local name, _, count = GetSendMailItem()
-        subject = count > 1 and string.format("%s (%d)", name, count) or name
-    elseif s.total > 1 then
-        subject = string.format("%s [%d/%d]", subject, s.sent + 1, s.total)
+        subject = Subject(name, count > 1 and string.format(" (%d)", count) or "")
+    else
+        subject = Subject(s.subject, s.total > 1 and string.format(" [%d/%d]", s.sent + 1, s.total) or "")
     end
     if s.money > 0 and s.cod then
         SetSendMailCOD(s.money)
