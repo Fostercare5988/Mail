@@ -107,9 +107,7 @@ local listed = 0 -- the mail count at the last answer
 local err, errAt -- the error shown while it was out, and when: an answer's error comes with its MAIL_FAILED
 local busy -- the client waits for an answer: a request now would do nothing
 local listing -- the list is on its way
-local fetched -- when the list was last fetched (GetTime)
 local fresh -- the server holds mail the list does not show
-local updates = 0 -- MAIL_INBOX_UPDATEs: one that comes inside CheckInbox is the list the client had
 local Finish, Go, Pass, Fetch, Late
 
 -- The inbox works, or the client waits: Send waits too (Send.lua).
@@ -145,13 +143,11 @@ ListWait = Timer(function()
         return
     end
     listTries = listTries + 1
-    local before = updates
     CheckInbox()
-    if updates == before then fetched = GetTime() end
     if listing then ListWait(WAIT) end
 end)
 local function Listed()
-    fetched, busy, listing, listTries = GetTime(), true, true, 0
+    busy, listing, listTries = true, true, 0
     ListWait(WAIT)
 end
 
@@ -168,16 +164,15 @@ function Fetch()
     -- reads by place, and so do the ticks): it waits until the mail is closed (the
     -- OpenMailFrame_OnHide hook) and nothing is ticked (Tick, Select all).
     if OpenMailFrame:IsShown() or ticks > 0 then return end
-    -- While letters go, their answers would be taken for the list.
-    local wait = M.Sending() and WAIT or fetched and fetched + 60.5 - GetTime() or 0
-    if wait > 0.1 then
+    -- While letters go, their answers would be taken for the list. The seconds are the
+    -- client's own clock, 0 while a request is out ("## `C_Mail.CanCheckInbox()`").
+    local can, left = C_Mail.CanCheckInbox()
+    if M.Sending() or not can then
         -- A wait set before goes on, unless this is it ending (Timer runs it up to a tenth early).
-        if FetchEnds() <= GetTime() + 0.1 then FetchIn(wait) end
+        if FetchEnds() <= GetTime() + 0.1 then FetchIn(not M.Sending() and left > 0 and left or WAIT) end
         return
     end
-    local before = updates
     CheckInbox()
-    if updates ~= before then return FetchIn(5) end -- the list it had: by the client's clock the minute is not up
     fresh = nil
     if run then run.wait = "list" end
     Listed()
@@ -328,7 +323,7 @@ end
 local function Done()
     if run.open and run.full and run.done > run.from then
         run.wait, fresh = "fetch", true
-        if not run.told and fetched and GetTime() < fetched + 60 then
+        if not run.told and select(2, C_Mail.CanCheckInbox()) > 0 then
             run.told = true
             M.Print("Asking for more mail: the mailbox allows that once a minute.")
         end
@@ -746,12 +741,9 @@ function handlers.MAIL_SHOW()
     for event in pairs(handlers) do events:RegisterEvent(event) end
     table.wipe(gone) -- answered while the mailbox was closed
     busy, listed = false, GetInboxNumItems()
-    -- FrameXML's CheckInbox has just fetched the list, or given the one the client
-    -- had: asked again, the client says which (a list it has comes at once).
-    local before = updates
-    CheckInbox()
-    if updates == before then return Listed() end
-    fetched, fresh = fetched or GetTime(), true -- mail may have come since that list
+    -- FrameXML's CheckInbox has just asked for the list, or given the one the client had.
+    if C_Mail.IsCommandPending() then return Listed() end
+    fresh = true -- mail may have come since that list
     Fetch()
 end
 function handlers.MAIL_CLOSED()
@@ -764,7 +756,6 @@ function handlers.MAIL_CLOSED()
 end
 -- The list's own update comes with the client free (it fires no MAIL_FAILED).
 function handlers.MAIL_INBOX_UPDATE()
-    updates = updates + 1
     if not listing then return end
     listing, busy, listed = nil, false, GetInboxNumItems()
     if run and run.wait == "list" then
