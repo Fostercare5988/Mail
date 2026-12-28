@@ -83,10 +83,6 @@ for i = 1, SHOWN do
     list[i] = button
 end
 
-local function Listed(name)
-    for _, match in ipairs(matches) do if match == name then return true end end
-end
-
 local function Suggest()
     local text = box:GetText()
     typed = #text
@@ -100,7 +96,7 @@ local function Suggest()
     -- "Er" matched any name with "er" later in it, and Complete wrote over the typing.
     for _, entry in ipairs(C_AutoComplete.GetAutoCompleteResults(text, SHOWN, -1, true, KNOWN, 0)) do
         if #matches == SHOWN then break end
-        if not Listed(entry.name) then matches[#matches + 1] = entry.name end
+        if not table.contains(matches, entry.name) then matches[#matches + 1] = entry.name end
     end
     if typed == 0 or #matches == 0 or (#matches == 1 and matches[1] == text) then return list:Hide() end
     for i, button in ipairs(list) do

@@ -214,9 +214,7 @@ local function Is(i, mail)
 end
 
 -- A request not Mail's is removing the mail at i.
-local function Going(i)
-    for _, p in ipairs(gone) do if p == i then return true end end
-end
+local function Going(i) return table.contains(gone, i) end
 
 -- Where a mail is now: at its place, or one off when a mail above it went or came
 -- unannounced; never one that is being removed.
